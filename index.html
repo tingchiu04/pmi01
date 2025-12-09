@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PMR 備考衝刺系統 (最終修復版)</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --accent: #d35400;
+            --success: #27ae60;
+            --error: #c0392b;
+            --bg: #f4f6f7;
+            --card: #ffffff;
+        }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); margin: 0; padding: 15px; color: #333; display: flex; justify-content: center; min-height: 100vh; box-sizing: border-box; }
+        .container { width: 100%; max-width: 650px; background: var(--card); border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); overflow: hidden; display: flex; flex-direction: column; position: relative; }
+        header { background: var(--primary); color: white; padding: 20px; text-align: center; }
+        header h1 { margin: 0; font-size: 1.4rem; }
+        .content { padding: 25px; flex: 1; display: flex; flex-direction: column; }
+        
+        /* Buttons */
+        .btn { display: block; width: 100%; padding: 16px; margin: 10px 0; border: none; border-radius: 8px; font-size: 1.1rem; font-weight: bold; cursor: pointer; transition: 0.2s; text-align: center; background: #e0e0e0; color: #333; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-outline { background: white; border: 2px solid var(--accent); color: var(--accent); }
+        .btn-outline:hover { background: var(--accent); color: white; }
+        .btn:active { transform: scale(0.98); }
+
+        /* Quiz UI */
+        .progress-bar { height: 8px; background: #eee; margin-bottom: 20px; border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s; }
+        .q-tag { display: inline-block; padding: 4px 8px; background: #eee; border-radius: 4px; font-size: 0.8rem; color: #666; margin-bottom: 10px; }
+        .question { font-size: 1.3rem; font-weight: 700; margin-bottom: 20px; line-height: 1.4; color: #2c3e50; }
+        .eng-font { font-family: 'Helvetica Neue', Arial, sans-serif; }
+        
+        .opt-btn { width: 100%; padding: 15px; margin-bottom: 10px; border: 2px solid #eee; border-radius: 8px; background: white; text-align: left; cursor: pointer; font-size: 1.05rem; transition: 0.2s; line-height: 1.4; color: #444; }
+        .opt-btn:hover:not(:disabled) { border-color: var(--primary); background: #f7f9fa; }
+        .opt-btn:disabled { cursor: default; opacity: 0.8; }
+        .opt-btn.correct { background: #d4edda; border-color: var(--success); color: #155724; }
+        .opt-btn.wrong { background: #f8d7da; border-color: var(--error); color: #721c24; }
+
+        .feedback { margin-top: 20px; padding: 15px; background: #fff8f0; border-left: 5px solid var(--accent); display: none; font-size: 1rem; line-height: 1.6; border-radius: 4px; }
+        .feedback strong { color: var(--accent); }
+
+        .score-display { font-size: 4rem; font-weight: 800; color: var(--accent); text-align: center; margin: 20px 0; }
+        
+        /* Utility */
+        .hidden { display: none !important; }
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>PMR 備考衝刺系統 V3.1</h1>
+    </header>
+
+    <div id="home-view" class="content fade-in">
+        <p style="text-align: center; color: #666; margin-bottom: 30px;">
+            請選擇練習模式<br>
+            <small style="color: #999">題庫總量：110+ 題 (修復版)</small>
+        </p>
+        <button class="btn btn-outline" onclick="initQuiz('vocab')">核心單字特訓 (Vocabulary)</button>
+        <div style="text-align: center; color: #999; font-size: 0.85rem; margin-bottom: 20px;">英翻中 / 中翻英 雙向切換</div>
+        
+        <button class="btn btn-primary" onclick="initQuiz('exam')">全真模擬試題 (Mock Exam)</button>
+        <div style="text-align: center; color: #999; font-size: 0.85rem;">全英文題目 + 中文詳解</div>
+    </div>
+
+    <div id="quiz-view" class="content hidden">
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="q-tag" id="q-status">Round 1 - 1/10</div>
+        <div class="question" id="q-text">Loading...</div>
+        <div id="options-area"></div>
+        
+        <div id="feedback-area" class="feedback"></div>
+        
+        <button id="next-btn" class="btn btn-primary hidden" onclick="nextQuestion()">下一題 (Next)</button>
+    </div>
+
+    <div id="result-view" class="content hidden">
+        <h2 style="text-align: center;">本輪練習結束</h2>
+        <div class="score-display" id="final-score">100</div>
+        <p style="text-align: center; color: #555;" id="result-msg"></p>
+        <button id="continue-btn" class="btn btn-primary" onclick="continueRound()">繼續練習 (Next 10)</button>
+        <button class="btn btn-outline" onclick="location.reload()">回到首頁</button>
+    </div>
+</div>
+
+<script>
+// ==================== 資料庫區 (Data) ====================
+
+// 單字庫 (60+ 核心詞)
+const vocabDB = [
+    { en: "Project Charter", ch: "專案章程", desc: "正式授權專案存在並賦予專案經理動用資源權力的文件。" },
+    { en: "Stakeholder", ch: "利害關係人", desc: "受專案影響或能影響專案的人員或組織。" },
+    { en: "Deliverable", ch: "可交付成果", desc: "專案產出的具體結果，如產品、服務或報告。" },
+    { en: "Scope Creep", ch: "範疇蔓延", desc: "未經控制或批准的變更導致專案範疇不斷擴大。" },
+    { en: "Gold Plating", ch: "鍍金", desc: "團隊主動做了超出範疇、客戶未要求的額外功能。" },
+    { en: "Project Sponsor", ch: "專案發起人", desc: "提供資金，並擁有專案最高決策權（如預算變更）的人。" },
+    { en: "WBS (Work Breakdown Structure)", ch: "工作分解結構", desc: "將專案工作分解為較小、可管理的組件（工作包）的階層圖。" },
+    { en: "Critical Path", ch: "關鍵路徑", desc: "專案中時間最長的路徑，決定了專案的最短可能工期。" },
+    { en: "Milestone", ch: "里程碑", desc: "專案時間軸上的重要檢查點，通常工期為 0。" },
+    { en: "Predictive Approach", ch: "預測型 (瀑布式)", desc: "適用於需求明確、變更較少的專案，強調事前詳細規劃。" },
+    { en: "Adaptive Approach", ch: "適應型 (敏捷)", desc: "適用於需求不明確或快速變化的專案，強調迭代與回饋。" },
+    { en: "Procurement", ch: "採購", desc: "從專案團隊外部獲取產品、服務或結果的過程。" },
+    { en: "Lessons Learned", ch: "經驗教訓", desc: "記錄專案過程中的好壞經驗，供未來參考以避免重蹈覆轍。" },
+    { en: "Risk Mitigation", ch: "風險減輕", desc: "降低風險發生的機率或影響的策略。" },
+    { en: "Constraint", ch: "限制", desc: "限制團隊選擇的因素，如預算、時間、資源。" },
+    { en: "Assumption", ch: "假設", desc: "在規劃時被視為真實但未經證實的因素。" },
+    { en: "Dependency", ch: "相依性", desc: "兩個任務之間的關係（如：A 做完才能做 B）。" },
+    { en: "Product Owner", ch: "產品負責人", desc: "Scrum 中負責定義產品價值、管理待辦清單的人。" },
+    { en: "Scrum Master", ch: "Scrum Master", desc: "Scrum 中負責確保流程順暢、移除障礙的教練。" },
+    { en: "Sprint", ch: "衝刺", desc: "敏捷開發中的固定時間段（通常1-4週），產出可交付增量。" },
+    { en: "Backlog", ch: "待辦清單", desc: "專案中所有待完成工作或需求的有序列表。" },
+    { en: "User Story", ch: "使用者故事", desc: "從使用者角度描述軟體功能的一種簡短格式。" },
+    { en: "Gantt Chart", ch: "甘特圖", desc: "顯示專案進度與時間安排的長條圖。" },
+    { en: "QA (Quality Assurance)", ch: "品質保證", desc: "確保過程正確，預防缺陷 (Process-oriented)。" },
+    { en: "QC (Quality Control)", ch: "品質管制", desc: "檢查最終產品，發現缺陷 (Product-oriented)。" },
+    { en: "Business Case", ch: "商業論證", desc: "說明專案啟動理由與預期商業價值的文件。" },
+    { en: "Collaboration", ch: "合作/協作", desc: "雙方共同解決問題，尋求雙贏 (Win-Win) 的衝突解決。" },
+    { en: "Compromise", ch: "妥協", desc: "雙方各退一步 (Lose-Lose)。" },
+    { en: "Forcing", ch: "強迫", desc: "利用權力強制一方接受意見 (Win-Lose)。" },
+    { en: "Avoiding", ch: "迴避", desc: "推遲處理或不處理衝突 (Lose-Lose)。" },
+    { en: "Smoothing", ch: "安撫", desc: "強調共同點，淡化差異。" },
+    { en: "SPI", ch: "時程績效指標", desc: "EV/PV，大於 1 代表進度超前。" },
+    { en: "CPI", ch: "成本績效指標", desc: "EV/AC，大於 1 代表成本節省。" },
+    { en: "Functional Organization", ch: "功能型組織", desc: "依專長分組，PM 權力很小。" },
+    { en: "Projectized Organization", ch: "專案型組織", desc: "團隊專屬於專案，PM 擁有最高權力。" },
+    { en: "Matrix Organization", ch: "矩陣型組織", desc: "PM 與功能經理分享權力。" },
+    { en: "Scope Statement", ch: "範疇說明書", desc: "詳細描述專案的可交付成果及「排除」的工作。" },
+    { en: "Change Request", ch: "變更請求", desc: "正式提議修改文件或基準的請求。" },
+    { en: "Bottom-up Estimating", ch: "由下而上估算", desc: "從最底層工作包開始估算，最準確但耗時。" },
+    { en: "Analogous Estimating", ch: "類比估算", desc: "參考過去類似專案，速度快但較不準確。" },
+    { en: "Parametric Estimating", ch: "參數估算", desc: "利用統計數據與變數（如每坪造價）估算。" },
+    { en: "Risk Register", ch: "風險登錄表", desc: "記錄已識別風險及應對措施的文件。" },
+    { en: "Vendor", ch: "供應商", desc: "提供商品或服務的外部公司。" },
+    { en: "Fixed Price Contract", ch: "固定總價合約", desc: "設定固定總價，賣方承擔成本風險。" },
+    { en: "Kanban Board", ch: "看板", desc: "視覺化工作流程工具 (To Do, Doing, Done)。" },
+    { en: "Standup Meeting", ch: "站立會議", desc: "敏捷每日短會，報告進度與阻礙。" },
+    { en: "Corrective Action", ch: "矯正措施", desc: "為使專案績效重回計畫而採取的活動。" },
+    { en: "Preventive Action", ch: "預防措施", desc: "為確保專案未來績效符合計畫的活動。" },
+    { en: "Baseline", ch: "基準", desc: "經批准的計畫（範疇、時程、成本），用於比較績效。" },
+    { en: "Float / Slack", ch: "浮時", desc: "活動可延遲但不影響完工日期的時間。" },
+    { en: "Crashing", ch: "趕工", desc: "增加資源（花錢）來縮短時程。" },
+    { en: "Fast Tracking", ch: "快速跟進", desc: "將原本依序進行的活動改為平行進行，增加風險。" },
+    { en: "RFP (Request for Proposal)", ch: "建議書徵求文件", desc: "買方發出，邀請賣方提供解決方案建議。" },
+    { en: "Statement of Work (SOW)", ch: "工作說明書", desc: "描述需採購的產品或服務的詳細敘述。" }
+];
+
+// 模擬題庫
+const examDB = [
+    {
+        q: "Which document is issued by the project sponsor to formally authorize the existence of a project?",
+        opts: ["Project management plan", "Procurement contract", "Project charter", "Scope statement"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>哪份文件由專案發起人發布，正式授權專案的存在？<br><strong>解析：</strong>正確答案是 <strong>Project Charter (專案章程)</strong>。這是起始階段最重要的文件，賦予 PM 權力。"
+    },
+    {
+        q: "Who is responsible for completing project deliverables?",
+        opts: ["Product managers", "Team members", "Sponsors", "Business analysts"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>誰負責完成專案的可交付成果？<br><strong>解析：</strong>PM 負責管理，Sponsor 提供資金，實際執行工作產出成果的是 <strong>Team members (團隊成員)</strong>。"
+    },
+    {
+        q: "In a project, who has the highest level of authority to make project decisions such as changes to scope or budget?",
+        opts: ["The project manager", "The sponsor", "The quality assurance manager", "The business analyst"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>誰擁有最高權力來制定決策（如範疇或預算的變更）？<br><strong>解析：</strong>涉及錢和重大變更時，需由出資的 <strong>The sponsor (發起人)</strong> 決定。"
+    },
+    {
+        q: "Which action signifies the formal acceptance of the final product?",
+        opts: ["Approval by the project sponsor and customer", "Completion of all paperwork", "Closing of vendor contracts", "Final budget approval"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>哪個行動象徵最終產品的正式驗收？<br><strong>解析：</strong>專案結束的關鍵在於 <strong>Sponsor/Customer (發起人/客戶)</strong> 的正式簽核批准。"
+    },
+    {
+        q: "You are working with new technologies, the scope is unclear, and the client wants to be involved. Which approach should you choose?",
+        opts: ["Predictive", "Adaptive", "Hybrid", "Critical path"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>使用新技術、範疇不明確且客戶希望參與。應選哪種方法？<br><strong>解析：</strong>關鍵字 'scope is unclear' (範疇不明)。這符合 <strong>Adaptive (適應型/敏捷)</strong> 的特徵。"
+    },
+    {
+        q: "What impact does gold plating have on a project?",
+        opts: ["Scope increases, cost remains same", "Scope increases, cost increases", "Scope remains same, cost decreases", "Scope remains same, cost increases"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>鍍金(Gold Plating)對專案有什麼影響？<br><strong>解析：</strong>官方的 'Scope baseline' 沒變（未經變更流程），但團隊花了額外資源做額外功能，導致 <strong>Cost increases (成本增加)</strong>。"
+    },
+    {
+        q: "What is the primary goal of creating a Work Breakdown Structure (WBS)?",
+        opts: ["To identify stakeholders", "To decompose project work into assignable activities", "To identify risks", "To identify roles"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>建立 WBS 的主要目標是什麼？<br><strong>解析：</strong>WBS 的核心是分解。目標是 <strong>To decompose project work (將專案工作分解)</strong> 為可管理的活動。"
+    },
+    {
+        q: "According to project management ethical guidelines, what should you do if you notice a team member sharing confidential information?",
+        opts: ["Let the PM discover it", "Send an email to all employees", "Bring the situation to the attention of the project manager", "Ignore it"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>發現成員洩漏機密資訊該怎麼做？<br><strong>解析：</strong>正確做法是 <strong>Bring the situation to the attention of the project manager (通報專案經理)</strong>。"
+    },
+    {
+        q: "A customer requests a change that will increase venue costs. What should you do first?",
+        opts: ["Approve the change immediately", "Assess the change impact", "Reject the change", "Cancel the contract"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>客戶要求變更導致成本增加。首先該做什麼？<br><strong>解析：</strong>面對變更請求，標準流程第一步永遠是 <strong>Assess the change impact (評估變更影響)</strong>。"
+    },
+    {
+        q: "Why is Quality Assurance (QA) included in the project development process?",
+        opts: ["To motivate the team", "To ensure products meet specifications and requirements", "To evaluate employee performance", "To verify expenses"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>為什麼流程中包含品質保證 (QA)？<br><strong>解析：</strong>QA 目的是預防錯誤，確保 <strong>products meet specifications (產品符合規格)</strong>。"
+    },
+    {
+        q: "Which project characteristic suggests that a Predictive approach should be used?",
+        opts: ["High levels of change", "Defined deliverables and deadlines", "Evolving goals", "Multiple releases of features"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>哪個特徵建議使用預測型方法？<br><strong>解析：</strong>預測型（瀑布式）適合變更少、需求明確。正確答案是 <strong>Defined deliverables (明確的可交付成果)</strong>。"
+    },
+    {
+        q: "What describes work that should be included and work that should be excluded in a project?",
+        opts: ["Scope statement", "WBS", "Status report", "Business case"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>什麼描述了專案應包含與應排除的工作？<br><strong>解析：</strong>這是 <strong>Scope statement (範疇說明書)</strong> 的定義，詳細定義專案邊界 (Inclusions & Exclusions)。"
+    },
+    {
+        q: "What is a deliverable?",
+        opts: ["A result created as an outcome of a project", "A task", "A set of resources", "An organized list of activities"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>什麼是可交付成果？<br><strong>解析：</strong>可交付成果是 <strong>A result created as an outcome of a project (專案產出的結果)</strong>，例如產品或報告。"
+    },
+    {
+        q: "How does an adaptive project management approach engage customers?",
+        opts: ["It encourages customers to provide continuous feedback.", "It encourages customers to complete tasks.", "It encourages customers to manage the budget.", "It encourages customers to define the WBS."],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>適應性專案管理如何吸引客戶參與？<br><strong>解析：</strong>敏捷方法的核心是 <strong>provide continuous feedback (提供持續的反饋)</strong>。"
+    },
+    {
+        q: "You are creating a budget by calculating the accurate cost of each activity. Which method are you using?",
+        opts: ["Analogous", "Three-point", "Top-down", "Bottom-up"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>透過計算每個活動的精確成本來建立預算，是哪種方法？<br><strong>解析：</strong>從細項加總到整體，稱為 <strong>Bottom-up (由下而上估算)</strong>。"
+    },
+    {
+        q: "What is project procurement?",
+        opts: ["Planning communication", "Analyzing business needs", "Identifying funding", "Purchasing external goods and services"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>什麼是專案採購？<br><strong>解析：</strong>採購是指 <strong>Purchasing external goods and services (購買外部的商品與服務)</strong>。"
+    },
+    {
+        q: "You provide a status update including 'Work planned vs. completed'. What type of communication is this?",
+        opts: ["Business plan", "Contingency plan", "Status update", "Project charter"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>你提供「計畫 vs 完成」的工作資訊，這是什麼溝通？<br><strong>解析：</strong>這是標準的 <strong>Status update (狀態更新/報告)</strong>。"
+    },
+    {
+        q: "The sponsor intervenes and sets the start date to resolve an argument. Which conflict resolution technique is this?",
+        opts: ["Collaborating", "Smoothing", "Forcing", "Avoiding"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>發起人介入並強行設定日期，這是哪種技巧？<br><strong>解析：</strong>利用權力強制決定，稱為 <strong>Forcing (強迫)</strong>。"
+    },
+    {
+        q: "You find a better location for an event. What should you do?",
+        opts: ["Change it without approval", "Discuss with PM and wait for approval", "Inform sponsor directly", "Vote with the team"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>你發現更好的地點，該怎麼做？<br><strong>解析：</strong>成員應 <strong>Discuss with PM and wait for approval (與 PM 討論並等待批准)</strong>，不可擅自變更。"
+    },
+    {
+        q: "What is the purpose of following a change management process?",
+        opts: ["To delay requests", "To show you follow procedures", "To document scope changes and impact", "To inform the customer"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>遵循變更管理流程的目的是什麼？<br><strong>解析：</strong>目的是 <strong>To document scope changes and impact (記錄範疇變更與任何影響)</strong>。"
+    },
+    {
+        q: "During product testing, only 60% could open the packaging easily (requirement was 'easy for everyone'). What should you do?",
+        opts: ["Inform sponsor project failed", "Inform customer 60% is acceptable", "Request a team meeting for corrective action", "Change results"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>測試結果不符合需求，該怎麼做？<br><strong>解析：</strong>發現品質問題，應 <strong>Request a team meeting for corrective action (要求開會決定矯正措施)</strong>。"
+    },
+    {
+        q: "What is a benefit of creating a lessons learned document?",
+        opts: ["Meeting with client", "Creating marketing materials", "Sharing best practices among team members", "Assigning blame"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>建立經驗教訓文件有什麼好處？<br><strong>解析：</strong>主要好處是 <strong>Sharing best practices (分享最佳實務做法)</strong>。"
+    },
+    {
+        q: "Using the budget from a similar project last month to estimate cost is called:",
+        opts: ["Bottom-up estimation", "Three-point estimation", "Expert judgment", "Analogous estimation"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>使用上個月類似專案的預算來估算，這叫什麼？<br><strong>解析：</strong>參考歷史資料進行比對，稱為 <strong>Analogous estimation (類比估算)</strong>。"
+    },
+    {
+        q: "In an adaptive project, what should you review to determine the next set of deliverables?",
+        opts: ["User story", "WBS", "Kanban board", "Backlog"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>在敏捷專案中，應審查什麼來決定下一批可交付成果？<br><strong>解析：</strong>應查看按優先順序排列的 <strong>Backlog (待辦清單)</strong>。"
+    },
+    {
+        q: "As a PM using a predictive approach, which activity should you perform?",
+        opts: ["Begin sprint", "View backlog", "Create a detailed project plan", "Review deliverables after each iteration"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>作為預測型 PM，你應執行哪個活動？<br><strong>解析：</strong>預測型（瀑布式）的特徵是 <strong>Create a detailed project plan (建立詳細的專案計畫)</strong>。"
+    },
+    {
+        q: "Who has the authority to choose a new style for replacement tiles if the original ones are unavailable?",
+        opts: ["The customer", "The business analyst", "The project team", "The project manager"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>原定磁磚沒貨，誰有權決定新款式？<br><strong>解析：</strong>涉及產品外觀或規格變更，需由 <strong>The customer (客戶)</strong> 決定。"
+    },
+    {
+        q: "What defines a project lifecycle?",
+        opts: ["Shortest duration", "Problem solution steps", "Tasks for product features", "Series of phases from start to completion"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>什麼是專案生命週期？<br><strong>解析：</strong>它是 <strong>Series of phases from start to completion (專案從開始到結束經歷的一系列階段)</strong>。"
+    },
+    {
+        q: "You discover road construction might interfere with your race path. Which plan should you update?",
+        opts: ["Risk", "Cost", "Schedule", "Resource"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>發現道路施工可能干擾比賽。應更新哪個計畫？<br><strong>解析：</strong>這是潛在的問題/威脅，屬於 <strong>Risk (風險)</strong> 管理計畫。"
+    },
+    {
+        q: "Who is responsible for the final acceptance of the project upon completion?",
+        opts: ["The families", "The director (your client)", "The project manager", "The project team"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>專案完成後，誰負責最終驗收？<br><strong>解析：</strong>最終驗收由客戶負責，即 <strong>The director (your client)</strong>。"
+    },
+    {
+        q: "A team member suggests adding a feature that is out of scope. What should you do?",
+        opts: ["Develop it anyway", "Consider it a dependency", "Decline the development", "Add it to the scope statement"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>成員建議增加一個超出範疇的功能，該怎麼做？<br><strong>解析：</strong>如果已確定超出範疇 (Out of scope)，則 <strong>Decline the development (拒絕開發)</strong>，除非走變更流程。"
+    },
+    {
+        q: "What is a dependency?",
+        opts: ["Accidental change in requirements", "A relationship between two or more tasks", "Work needed to complete the project", "Difference between estimated and actual time"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>什麼是相依性(Dependency)？<br><strong>解析：</strong>相依性是指 <strong>A relationship between two or more tasks (兩個或多個任務之間的關係)</strong>。"
+    },
+    {
+        q: "What is a purpose of including a schedule in the project management plan?",
+        opts: ["To evaluate team performance", "To obtain management support", "To assign team members", "To communicate project deliverable deadlines"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>在計畫中包含時程表的目的是什麼？<br><strong>解析：</strong>時程表的主要功能是 <strong>To communicate project deliverable deadlines (溝通可交付成果的截止期限)</strong>。"
+    },
+    {
+        q: "A vendor delivered a tool and the team is using it. Why should you close the contract?",
+        opts: ["To prevent contact", "To thank the supplier", "To request payment", "To inform procurement"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>供應商已交貨且團隊正在使用。為何要結案合約？<br><strong>解析：</strong>合約完成意味著付款義務。應 <strong>Request payment (請求支付款項)</strong> 以完成流程。"
+    },
+    {
+        q: "Why should you archive project documents and processes?",
+        opts: ["To redistribute resources", "To store on personal computer", "To complete the project management plan", "To keep a historical record"],
+        ans: 3,
+        exp: "<strong>中文翻譯：</strong>為什麼要歸檔專案文件？<br><strong>解析：</strong>為了保留 <strong>Historical record (歷史記錄)</strong> 供未來參考。"
+    },
+    {
+        q: "Which conflict resolution technique involves the parties agreeing on a joint decision after given time?",
+        opts: ["Withdrawal", "Forcing", "Collaborating", "Compromising"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>雙方最終同意一個共同決策，這是哪種衝突解決？<br><strong>解析：</strong>共同達成協議通常屬於 <strong>Collaborating (合作/協作)</strong>，尋求雙贏。"
+    },
+    {
+        q: "A customer changes the party date, increasing costs. What should you do to resolve the budget variance?",
+        opts: ["Determine the cost difference and discuss with customer", "Stay at the same venue", "Invoice the customer immediately", "Cancel the contract"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>客戶改期導致成本增加，該如何解決預算差異？<br><strong>解析：</strong>首先應 <strong>Determine the cost difference (確定成本差異)</strong>，然後與客戶討論選項。"
+    },
+    {
+        q: "What is the key benefit of bottom-up estimating?",
+        opts: ["It is fast and cheap", "It provides the most accurate estimate", "It uses historical data", "It uses statistical relationship"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>由下而上估算的主要好處是什麼？<br><strong>解析：</strong>雖然耗時，但它能提供 <strong>Most accurate estimate (最準確的估算)</strong>。"
+    },
+    {
+        q: "What is the primary function of a Project Management Office (PMO)?",
+        opts: ["To execute all projects", "To support project managers and standardize processes", "To hire team members", "To approve all budgets"],
+        ans: 1,
+        exp: "<strong>中文翻譯：</strong>PMO 的主要功能是什麼？<br><strong>解析：</strong>PMO 負責 <strong>Support PMs and standardize processes (支援 PM 並標準化流程)</strong>。"
+    },
+    {
+        q: "Which plan details how project information will be distributed?",
+        opts: ["Scope Management Plan", "Cost Management Plan", "Communications Management Plan", "Stakeholder Engagement Plan"],
+        ans: 2,
+        exp: "<strong>中文翻譯：</strong>哪個計畫詳細說明如何分發專案資訊？<br><strong>解析：</strong>是 <strong>Communications Management Plan (溝通管理計畫)</strong>。"
+    },
+    {
+        q: "In Scrum, what is the duration of a Sprint typically?",
+        opts: ["1-4 weeks", "3-6 months", "1 year", "Variable based on work"],
+        ans: 0,
+        exp: "<strong>中文翻譯：</strong>在 Scrum 中，衝刺 (Sprint) 的長度通常是多少？<br><strong>解析：</strong>標準長度為 <strong>1-4 weeks (1到4週)</strong>。"
+    }
+];
+
+// ==================== 程式邏輯 (Logic) ====================
+
+let quizPool = [];
+let currentQuestions = [];
+let currentIndex = 0;
+let score = 0;
+let currentRound = 1;
+let quizType = '';
+
+// DOM Elements
+const views = {
+    home: document.getElementById('home-view'),
+    quiz: document.getElementById('quiz-view'),
+    result: document.getElementById('result-view')
+};
+
+const els = {
+    qStatus: document.getElementById('q-status'),
+    progressFill: document.getElementById('progress-fill'),
+    qText: document.getElementById('q-text'),
+    optionsArea: document.getElementById('options-area'),
+    feedbackArea: document.getElementById('feedback-area'),
+    nextBtn: document.getElementById('next-btn'),
+    finalScore: document.getElementById('final-score'),
+    resultMsg: document.getElementById('result-msg'),
+    continueBtn: document.getElementById('continue-btn')
+};
+
+// 洗牌函數
+function shuffle(array) {
+    let arr = [...array];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+// 初始化題庫
+function initQuiz(type) {
+    quizType = type;
+    currentRound = 1;
+    quizPool = [];
+
+    if (type === 'vocab') {
+        // 生成雙向單字題 (英翻中 + 中翻英)
+        vocabDB.forEach(item => {
+            // Type A: 英 -> 中
+            quizPool.push(createVocabQ(item, true));
+            // Type B: 中 -> 英
+            quizPool.push(createVocabQ(item, false));
+        });
+        quizPool = shuffle(quizPool);
+    } else {
+        // 模擬題直接使用
+        quizPool = shuffle([...examDB]);
+    }
+
+    startRound();
+}
+
+// 建立單字題物件
+function createVocabQ(item, isEngToChi) {
+    // 隨機選 3 個錯誤選項
+    let others = vocabDB.filter(x => x.en !== item.en);
+    let distractors = shuffle(others).slice(0, 3);
+    
+    let options = [];
+    // 正解
+    options.push({ 
+        text: isEngToChi ? item.ch : item.en, 
+        correct: true 
+    });
+    // 錯解
+    distractors.forEach(d => {
+        options.push({ 
+            text: isEngToChi ? d.ch : d.en, 
+            correct: false 
+        });
+    });
+
+    return {
+        q: isEngToChi ? item.en : item.ch,
+        opts: shuffle(options),
+        type: 'vocab',
+        explanation: `<strong style="color:#d35400">${item.en}</strong> = ${item.ch}<br><br>${item.desc}`
+    };
+}
+
+// 開始新的一輪
+function startRound() {
+    score = 0;
+    currentIndex = 0;
+    
+    // 取 10 題
+    let count = Math.min(10, quizPool.length);
+    currentQuestions = quizPool.splice(0, count);
+
+    showView('quiz');
+    renderQuestion();
+}
+
+function continueRound() {
+    currentRound++;
+    startRound();
+}
+
+// 渲染題目
+function renderQuestion() {
+    let qData = currentQuestions[currentIndex];
+    
+    // UI Reset - 確保按鈕被隱藏
+    els.feedbackArea.style.display = 'none';
+    els.nextBtn.classList.add('hidden'); // 重點修復
+    els.optionsArea.innerHTML = '';
+    
+    // 更新狀態
+    els.qStatus.innerText = `Round ${currentRound} - ${currentIndex + 1}/${currentQuestions.length}`;
+    let progress = ((currentIndex) / currentQuestions.length) * 100;
+    els.progressFill.style.width = `${progress}%`;
+
+    // 顯示題目
+    els.qText.innerHTML = qData.q;
+    if (quizType === 'exam') {
+        els.qText.classList.add('eng-font');
+    } else {
+        els.qText.classList.remove('eng-font');
+    }
+
+    // 產生選項按鈕
+    let opts = qData.opts || qData.options; // 相容性
+    
+    // 如果是模擬題 (opts 是字串陣列)，需轉為物件格式方便判斷
+    let renderOpts = [];
+    if (quizType === 'exam') {
+        // 模擬題不打亂順序，保持 A,B,C,D 感覺，但內部記錄正確索引
+        opts.forEach((txt, idx) => {
+            renderOpts.push({ text: txt, correct: idx === qData.ans });
+        });
+    } else {
+        // 單字題已經是物件格式且打亂過
+        renderOpts = opts;
+    }
+
+    renderOpts.forEach((opt, idx) => {
+        let btn = document.createElement('button');
+        btn.className = 'opt-btn';
+        if (quizType === 'exam') btn.classList.add('eng-font');
+        btn.innerHTML = opt.text;
+        
+        btn.onclick = () => {
+            checkAnswer(opt.correct, btn, renderOpts);
+        };
+        
+        els.optionsArea.appendChild(btn);
+    });
+}
+
+function checkAnswer(isCorrect, btnEl, allOpts) {
+    // 鎖定所有按鈕
+    let btns = document.querySelectorAll('.opt-btn');
+    btns.forEach(b => b.disabled = true);
+
+    if (isCorrect) {
+        btnEl.classList.add('correct');
+        score++;
+    } else {
+        btnEl.classList.add('wrong');
+        // 標示正解
+        allOpts.forEach((opt, idx) => {
+            if (opt.correct) btns[idx].classList.add('correct');
+        });
+    }
+
+    // 顯示詳解
+    let qData = currentQuestions[currentIndex];
+    let expText = qData.explanation || qData.exp; // 相容性
+    els.feedbackArea.innerHTML = `<strong>解析：</strong><br>${expText}`;
+    els.feedbackArea.style.display = 'block';
+    
+    // 顯示下一題按鈕 - 重點修復
+    els.nextBtn.classList.remove('hidden');
+    
+    // 自動捲動到底部
+    setTimeout(() => {
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+    }, 100);
+}
+
+function nextQuestion() {
+    currentIndex++;
+    if (currentIndex < currentQuestions.length) {
+        renderQuestion();
+        window.scrollTo(0, 0);
+    } else {
+        showResult();
+    }
+}
+
+function showResult() {
+    showView('result');
+    els.finalScore.innerText = score * 10; // 假設每題10分
+    
+    if (score === 10) els.resultMsg.innerText = "完美！全對！🏆";
+    else if (score >= 8) els.resultMsg.innerText = "很棒！繼續保持！👍";
+    else els.resultMsg.innerText = "再接再厲，多練習幾次！💪";
+
+    // 檢查是否還有題目
+    if (quizPool.length > 0) {
+        els.continueBtn.style.display = 'block';
+        els.continueBtn.innerText = `繼續練習 (還有 ${quizPool.length} 題)`;
+    } else {
+        els.continueBtn.style.display = 'none';
+        els.resultMsg.innerHTML += "<br><br><strong>恭喜！題庫已全部刷完！</strong>";
+    }
+}
+
+function showView(viewName) {
+    Object.values(views).forEach(v => v.classList.add('hidden'));
+    views[viewName].classList.remove('hidden');
+}
+
+</script>
+</body>
+</html>
